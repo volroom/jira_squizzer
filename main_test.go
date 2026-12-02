@@ -91,6 +91,8 @@ func TestFilter(t *testing.T) {
 		{titled("CHK-1", "Fix Login page")},
 		{titled("CHK-2", "cleanup"), titled("CHK-42", "Login redirect")},
 	}
+	m.all[0][0].Fields.Assignee = &Named{DisplayName: "Ada Lovelace"}
+	m.all[1][1].Fields.Assignee = &Named{DisplayName: "Bob Smith"}
 	m.filter("")
 	type step struct {
 		keys  []string
@@ -102,6 +104,11 @@ func TestFilter(t *testing.T) {
 		{[]string{"enter"}, []string{"CHK-1", "CHK-42"}},            // filter sticks
 		{[]string{"/", "backspace", "backspace", "backspace", "4", "2", "enter"}, []string{"CHK-42"}},
 		{[]string{"esc"}, []string{"CHK-1", "CHK-2", "CHK-42"}}, // cleared
+		{[]string{"*"}, []string{"CHK-2"}},                      // cursor on unassigned CHK-2
+		{[]string{"esc", "h", "*"}, []string{"CHK-1"}},          // Ada's
+		{[]string{"esc", "/", "@", "b", "s", "enter"}, []string{"CHK-42"}},
+		{[]string{"esc", "/", "@", "b"}, nil}, // initials match exactly, not as a prefix
+		{[]string{"esc", "esc"}, []string{"CHK-1", "CHK-2", "CHK-42"}},
 	} {
 		for _, k := range st.keys {
 			tm, _ = tm.(model).key(k)

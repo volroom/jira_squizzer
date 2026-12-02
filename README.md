@@ -35,7 +35,8 @@ go install .        # or: go build
 | `Enter` / `o` | open ticket details and linked PRs |
 | `m` | move mode: carry the ticket with `h`/`l` (lanes), `j`/`k` (up/down), `gg`/`G` (top/bottom), then `Enter` to drop or `Esc` to cancel |
 | `H` / `L` | move ticket to previous / next lane |
-| `/` | filter tickets by number or title (`Enter` keeps it, `Esc` clears) |
+| `/` | filter tickets by number or title, or `@AL` for an assignee's initials (`Enter` keeps it, `Esc` clears) |
+| `*` | filter to the current ticket's assignee (unassigned shows unassigned tickets) |
 | `r` | reload |
 | `q` | quit |
 

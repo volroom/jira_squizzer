@@ -276,13 +276,15 @@ func ticketKey(project, q string) string {
 }
 
 // filter shows only tickets whose key or title contain q (case-insensitive).
+// "@al" instead shows tickets whose assignee's initials are exactly AL; a bare "@" shows unassigned ones.
 func (m *model) filter(q string) {
 	m.query = q
 	q = strings.ToLower(strings.TrimSpace(q))
 	m.b.lanes = make([][]Issue, len(m.all))
 	for i, lane := range m.all {
 		for _, is := range lane {
-			if strings.Contains(strings.ToLower(is.Key+" "+is.Fields.Summary), q) {
+			if who, ok := strings.CutPrefix(q, "@"); ok && strings.ToLower(initials(is.Fields.Assignee)) == who ||
+				!ok && strings.Contains(strings.ToLower(is.Key+" "+is.Fields.Summary), q) {
 				m.b.lanes[i] = append(m.b.lanes[i], is)
 			}
 		}
@@ -424,6 +426,10 @@ func (m model) key(k string) (tea.Model, tea.Cmd) {
 			m.busy, m.msg = true, "loading "+key+"…"
 			return m, m.loadDetail(key)
 		}
+	case "*":
+		if len(lane) > 0 {
+			m.filter("@" + initials(lane[m.row[m.col]].Fields.Assignee))
+		}
 	case "H", "L":
 		t := m.col - 1
 		if k == "L" {
@@ -547,7 +553,7 @@ var (
 	prColours = map[string]lipgloss.Color{"OPEN": gbGreen, "MERGED": gbPurple, "DECLINED": gbRed}
 )
 
-const boardHelp = "h/l lane · j/k ticket · gg/G top/bottom · enter open · / filter · m move · H/L move to lane · r reload · q quit"
+const boardHelp = "h/l lane · j/k ticket · gg/G top/bottom · enter open · / filter · * same assignee · m move · H/L move to lane · r reload · q quit"
 const detailHelp = "j/k scroll · ctrl+d/u page · gg/G top/bottom · q/esc back"
 
 func (m model) footer(help string) string {
