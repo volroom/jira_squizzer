@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -655,8 +656,130 @@ func (m model) detailLines() []string {
 	if desc == "" {
 		desc = faint.Render("(no description)")
 	}
-	b.WriteString("\n" + heading.Render("Description") + "\n" + desc)
-	return strings.Split(text.Width(max(m.w-1, 20)).Render(b.String()), "\n")
+	w := max(m.w-1, 20)
+	b.WriteString("\n" + heading.Render("Description") + "\n" + wiki(desc, w))
+	return strings.Split(text.Width(w).Render(b.String()), "\n")
+}
+
+var (
+	wikiHead   = regexp.MustCompile(`^h[1-6]\.\s+`)
+	wikiList   = regexp.MustCompile(`^([*#]+|-)\s+`)
+	wikiLink   = regexp.MustCompile(`\[([^|\]]+)\|([^\]]+)\]`)
+	wikiCode   = regexp.MustCompile(`\{\{(.+?)\}\}`)
+	wikiBold   = regexp.MustCompile(`(^|\W)\*([^*\s](?:[^*]*[^*\s])?)\*`)
+	wikiItal   = regexp.MustCompile(`(^|\W)_([^_\s](?:[^_]*[^_\s])?)_`)
+	wikiBlock  = regexp.MustCompile(`^\{(code|noformat)[^}]*\}`)
+	codeStyle  = lipgloss.NewStyle().Foreground(gbOrange)
+	linkStyle  = lipgloss.NewStyle().Foreground(gbBlue).Underline(true)
+	boldStyle  = lipgloss.NewStyle().Bold(true)
+	italStyle  = lipgloss.NewStyle().Italic(true)
+	tableStyle = lipgloss.NewStyle().Foreground(gbBg3)
+)
+
+// wikiInline renders links, {{code}}, *bold* and _italic_ within one line.
+func wikiInline(l string) string {
+	l = wikiLink.ReplaceAllStringFunc(l, func(m string) string {
+		p := wikiLink.FindStringSubmatch(m)
+		return linkStyle.Render(p[1]) + " " + faint.Render(p[2])
+	})
+	l = wikiCode.ReplaceAllStringFunc(l, func(m string) string { return codeStyle.Render(m[2 : len(m)-2]) })
+	l = wikiBold.ReplaceAllStringFunc(l, func(m string) string {
+		p := wikiBold.FindStringSubmatch(m)
+		return p[1] + boldStyle.Render(p[2])
+	})
+	return wikiItal.ReplaceAllStringFunc(l, func(m string) string {
+		p := wikiItal.FindStringSubmatch(m)
+		return p[1] + italStyle.Render(p[2])
+	})
+}
+
+// wikiTable lines up the cells of consecutive |a|b| and ||header|| rows.
+// ponytail: a table wider than w falls back to the detail view's plain wrapping.
+func wikiTable(rows []string) []string {
+	var cells [][]string
+	var head []bool
+	var widths []int
+	for _, r := range rows {
+		h := strings.HasPrefix(r, "||")
+		sep := "|"
+		if h {
+			sep = "||"
+		}
+		cs := strings.Split(strings.TrimSuffix(strings.TrimPrefix(r, sep), sep), sep)
+		for i, c := range cs {
+			cs[i] = strings.TrimSpace(c)
+			if i == len(widths) {
+				widths = append(widths, 0)
+			}
+			widths[i] = max(widths[i], lipgloss.Width(cs[i]))
+		}
+		cells, head = append(cells, cs), append(head, h)
+	}
+	out := make([]string, len(cells))
+	for i, cs := range cells {
+		for j, c := range cs {
+			c += strings.Repeat(" ", widths[j]-lipgloss.Width(c))
+			if head[i] {
+				c = heading.Render(c)
+			}
+			cs[j] = c
+		}
+		out[i] = strings.TrimRight(strings.Join(cs, tableStyle.Render(" │ ")), " ")
+	}
+	return out
+}
+
+// wiki renders Jira wiki markup for a terminal w columns wide: headings, lists, tables, links, {{code}}, *bold*, _italic_ and {code} blocks.
+// ponytail: line-based regexes; anything else (colours, panels, images) shows as raw markup.
+func wiki(s string, w int) string {
+	var out, table []string
+	var nums []int
+	inBlock := false
+	for _, l := range strings.Split(s, "\n") {
+		if wikiBlock.MatchString(strings.TrimSpace(l)) {
+			inBlock = !inBlock
+			out = append(out, faint.Render("────"))
+			continue
+		}
+		if inBlock {
+			out = append(out, codeStyle.Render("  "+l))
+			continue
+		}
+		l = wikiInline(l) // before tables, so a link's | doesn't split a cell
+		if strings.HasPrefix(l, "|") {
+			table = append(table, l)
+			continue
+		}
+		out, table = append(out, wikiTable(table)...), nil
+		m := wikiList.FindStringSubmatch(l)
+		if m == nil {
+			nums = nil
+			if h := wikiHead.FindString(l); h != "" {
+				l = heading.Render(l[len(h):])
+			}
+			out = append(out, l)
+			continue
+		}
+		d := len(m[1])
+		nums = append(nums[:min(d, len(nums))], make([]int, max(d-len(nums), 0))...)
+		mark := "•"
+		if strings.HasSuffix(m[1], "#") {
+			nums[d-1]++
+			mark = fmt.Sprintf("%d.", nums[d-1])
+		}
+		indent := strings.Repeat("  ", d) + mark + " "
+		pad := strings.Repeat(" ", lipgloss.Width(indent))
+		body := lipgloss.NewStyle().Width(max(w-len(pad), 10)).Render(l[len(m[0]):])
+		for i, bl := range strings.Split(body, "\n") {
+			if i == 0 {
+				bl = indent + bl
+			} else {
+				bl = pad + bl
+			}
+			out = append(out, strings.TrimRight(bl, " "))
+		}
+	}
+	return strings.Join(append(out, wikiTable(table)...), "\n")
 }
 
 // dims returns the card width and the number of card lines visible per lane.

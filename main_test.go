@@ -210,3 +210,12 @@ func TestMessageClears(t *testing.T) {
 		t.Fatal("message should clear")
 	}
 }
+
+func TestWiki(t *testing.T) {
+	in := "h2. Steps\n* see [the docs|https://x.io] *now*\n** run {{make}} _twice_ in snake_case_name\n{code:go}\n* not a bullet\n{code}\n- dash\n# one\n## one.one\n# two\n||Key||Status||\n|CHK-1|[done|https://y.io]|\n\n# again\n* a long bullet that has to wrap and wrap again past forty columns"
+	want := "Steps\n  • see the docs https://x.io now\n    • run make twice in snake_case_name\n────\n  * not a bullet\n────\n  • dash\n  1. one\n    1. one.one\n  2. two\n" +
+		"Key   │ Status\nCHK-1 │ done https://y.io\n\n  1. again\n  • a long bullet that has to wrap and\n    wrap again past forty columns"
+	if got := wiki(in, 40); got != want {
+		t.Fatalf("got\n%s\nwant\n%s", got, want)
+	}
+}
